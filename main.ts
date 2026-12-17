@@ -1,28 +1,31 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 
 const outputDir = process.env.ENTRY_OUT_DIR || '/output';
-const program = String.raw`import { readdirSync, readFileSync, mkdirSync, writeFileSync } from 'node:fs';
-
+const program = String.raw`import {openSync, readSync, writeSync, closeSync, readdirSync, mkdirSync} from 'node:fs';
 mkdirSync('/output', { recursive: true });
-for (const file of readdirSync('/input')) {
-  if (!file.endsWith('.in')) continue;
-  const text = readFileSync('/input/' + file, 'utf8');
-  const output = '/output/' + file.slice(0, -3) + '.out';
-  if (!text) { writeFileSync(output, ''); continue; }
-  const split = text.indexOf('\n');
-  const header = split < 0 ? text : text.slice(0, split);
-  const out = [header], seen = new Set();
-  for (let start = split < 0 ? text.length : split + 1; start < text.length;) {
-    let end = text.indexOf('\n', start);
-    if (end < 0) end = text.length;
-    const row = text.slice(start, end);
-    if (!seen.has(row)) {
-      seen.add(row);
-      out.push(row);
+const buf=Buffer.alloc(1<<20);
+for (const file of readdirSync('/input')) if (file.endsWith('.in')) {
+  const inFd = openSync('/input/' + file);
+  const outFd = openSync('/output/' + file.slice(0,-3) + '.out', 'w');
+  let tail='', batch='', first=true, n;
+  const seen=new Set;
+  const add=row => {
+    if (first) { batch += row + '\n'; first = false; }
+    else if (!seen.has(row)) { seen.add(row); batch += row + '\n'; }
+  };
+  while (n = readSync(inFd, buf)) {
+    tail += buf.toString('latin1', 0, n);
+    let pos = 0, end;
+    while ((end = tail.indexOf('\n', pos)) >= 0) {
+      add(tail.slice(pos, end));
+      pos = end + 1;
     }
-    start = end + 1;
+    tail = tail.slice(pos);
+    if (batch.length > 1<<20) { writeSync(outFd,batch,null,'latin1'); batch = ''; }
   }
-  writeFileSync(output, out.join('\n') + '\n');
+  if (tail) add(tail);
+  if (batch) writeSync(outFd,batch,null,'latin1');
+  closeSync(inFd); closeSync(outFd);
 }`;
 
 mkdirSync(outputDir, { recursive: true });
